@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema de Controle de Combustível</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --primary: #f28b30; /* Laranja */
+            --secondary: #5487a9; /* Azul */
+            --bg: #e1e8ed; /* Cinza claro */
+            --white: #ffffff;
+        }
+        body { font-family: 'Segoe UI', sans-serif; background-color: var(--bg); padding: 20px; color: #333; }
+        .main-container { max-width: 900px; margin: auto; }
+        .card { background: var(--white); padding: 25px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); margin-bottom: 20px; border-top: 5px solid var(--secondary); }
+        h2 { margin-top: 0; color: #2c3e50; border-bottom: 1px solid #ddd; padding-bottom: 10px; font-weight: 600; }
+        
+        .grid-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 15px; margin-bottom: 20px; }
+        .form-group { display: flex; flex-direction: column; }
+        label { font-size: 0.85em; font-weight: bold; margin-bottom: 5px; color: #555; }
+        input { padding: 12px; border: 1px solid #ccc; border-radius: 8px; outline: none; transition: 0.3s; }
+        input:focus { border-color: var(--primary); box-shadow: 0 0 5px rgba(242, 139, 48, 0.3); }
+        
+        .btn-group { display: flex; gap: 10px; }
+        button { border: none; padding: 14px; border-radius: 8px; cursor: pointer; font-weight: bold; transition: 0.3s; flex: 1; text-transform: uppercase; letter-spacing: 1px; }
+        .btn-add { background: var(--primary); color: white; }
+        .btn-add:hover { background: #e07a20; transform: translateY(-2px); }
+        .btn-export { background: var(--secondary); color: white; }
+        .btn-export:hover { background: #45718e; transform: translateY(-2px); }
+        .btn-clear { background: #ff4d4d; color: white; flex: 0.15; }
+
+        .chart-container { height: 300px; margin-top: 20px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        th { background: #f8f9fa; color: #777; font-size: 0.75em; padding: 12px; text-transform: uppercase; }
+        td { padding: 12px; border-bottom: 1px solid #eee; font-size: 0.95em; }
+        .badge { padding: 6px 12px; border-radius: 6px; font-weight: bold; background: #fff3e6; color: var(--primary); border: 1px solid #ffe0cc; }
+    </style>
+</head>
+<body onload="carregarDados()">
+
+<div class="main-container">
+    <div class="card">
+        <h2>⛽ Registro de Combustível</h2>
+        <div class="grid-inputs">
+            <div class="form-group">
+                <label>Data Aquisição</label>
+                <input type="date" id="dataAquisicao">
+            </div>
+            <div class="form-group">
+                <label>Qtd Adquirida (L)</label>
+                <input type="number" id="qtdInicial" step="0.01" placeholder="0.00">
+            </div>
+            <div class="form-group">
+                <label>Data Uso</label>
+                <input type="date" id="dataUso">
+            </div>
+            <div class="form-group">
+                <label>Qtd Usada (L)</label>
+                <input type="number" id="qtdUsada" step="0.01" placeholder="0.00">
+            </div>
+        </div>
+        <div class="btn-group">
+            <button class="btn-add" onclick="adicionarRegistro()">Registrar</button>
+            <button class="btn-export" onclick="exportarExcel()">Exportar CSV</button>
+            <button class="btn-clear" onclick="limparTudo()">🗑️</button>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>📈 Evolução de Consumo</h2>
+        <div class="chart-container">
+            <canvas id="meuGrafico"></canvas>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>📊 Histórico</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Data Aq.</th>
+                    <th>Qtd Inicial</th>
+                    <th>Data Uso</th>
+                    <th>Consumo</th>
+                    <th>Saldo</th>
+                </tr>
+            </thead>
+            <tbody id="corpoTabela"></tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    let meuGrafico;
+
+    function adicionarRegistro() {
+        const registro = {
+            id: Date.now(),
+            dataAq: document.getElementById('dataAquisicao').value,
+            qtdIni: parseFloat(document.getElementById('qtdInicial').value) || 0,
+            dataUso: document.getElementById('dataUso').value,
+            qtdUso: parseFloat(document.getElementById('qtdUsada').value) || 0
+        };
+
+        if (!registro.dataAq || registro.qtdIni <= 0) {
+            alert("Preencha a data e quantidade inicial!"); return;
+        }
+
+        let historico = JSON.parse(localStorage.getItem('combustivel_dados')) || [];
+        historico.push(registro);
+        historico.sort((a, b) => new Date(a.dataAq) - new Date(b.dataAq));
+        localStorage.setItem('combustivel_dados', JSON.stringify(historico));
+
+        renderizarTudo();
+        document.getElementById('qtdUsada').value = '';
+    }
+
+    function renderizarTudo() {
+        const historico = JSON.parse(localStorage.getItem('combustivel_dados')) || [];
+        const corpoTabela = document.getElementById('corpoTabela');
+        corpoTabela.innerHTML = '';
+
+        [...historico].reverse().forEach(reg => {
+            const linha = corpoTabela.insertRow();
+            linha.innerHTML = `
+                <td>${reg.dataAq.split("-").reverse().join("/")}</td>
+                <td>${reg.qtdIni.toFixed(2)}L</td>
+                <td>${reg.dataUso ? reg.dataUso.split("-").reverse().join("/") : '-'}</td>
+                <td>${reg.qtdUso.toFixed(2)}L</td>
+                <td><span class="badge">${(reg.qtdIni - reg.qtdUso).toFixed(2)} L</span></td>
+            `;
+        });
+        atualizarGrafico(historico);
+    }
+
+    function atualizarGrafico(dados) {
+        const ctx = document.getElementById('meuGrafico').getContext('2d');
+        if (meuGrafico) meuGrafico.destroy();
+
+        meuGrafico = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: dados.map(d => d.dataAq.split("-").reverse().join("/")),
+                datasets: [{
+                    label: 'Consumo (L)',
+                    data: dados.map(d => d.qtdUso),
+                    borderColor: '#f28b30',
+                    backgroundColor: 'rgba(242, 139, 48, 0.1)',
+                    fill: true,
+                    tension: 0.4
+                }, {
+                    label: 'Qtd Adquirida (L)',
+                    data: dados.map(d => d.qtdIni),
+                    borderColor: '#5487a9',
+                    borderDash: [5, 5],
+                    fill: false
+                }]
+            },
+            options: { responsive: true, maintainAspectRatio: false }
+        });
+    }
+
+    function carregarDados() { renderizarTudo(); }
+    function limparTudo() { if(confirm("Apagar tudo?")) { localStorage.removeItem('combustivel_dados'); renderizarTudo(); } }
+    
+    function exportarExcel() {
+        const historico = JSON.parse(localStorage.getItem('combustivel_dados')) || [];
+        let csv = "Data;Inicial;Uso;Consumo;Saldo\n";
+        historico.forEach(r => csv += `${r.dataAq};${r.qtdIni};${r.dataUso};${r.qtdUso};${(r.qtdIni-r.qtdUso).toFixed(2)}\n`);
+        const blob = new Blob(["\uFEFF" + csv], { type: 'text/csv' });
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = "combustivel.csv";
+        link.click();
+    }
+</script>
+</body>
+</html>
